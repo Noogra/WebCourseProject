@@ -7,16 +7,30 @@ const express = require("express");
 const bcrypt  = require("bcrypt");
 const jwt     = require("jsonwebtoken");
 const cors    = require("cors");
+const fs      = require("fs");
+const path    = require("path");
 
 const app = express();
 app.use(express.json()); // Parse JSON bodies sent by the client
 app.use(cors());         // Allow cross-origin requests from Next.js on port 3000
 
-// ----- In-memory user store -----
-// A plain array holds all registered users for this session.
-// NOTE: Restarting the server clears all users (known bug).
-// In a real project, replace this with a database (MongoDB, SQLite, etc.).
-const users = [];
+// ----- Persistent user store -----
+// Users are stored in a JSON file so they survive server restarts.
+// On startup we load existing users; on registration we write back to disk.
+const USERS_PATH = path.join(__dirname, "data", "users.json");
+
+function loadUsers() {
+  if (!fs.existsSync(USERS_PATH)) return [];
+  return JSON.parse(fs.readFileSync(USERS_PATH, "utf-8"));
+}
+
+function saveUsers() {
+  const dir = path.dirname(USERS_PATH);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(USERS_PATH, JSON.stringify(users, null, 2), "utf-8");
+}
+
+const users = loadUsers();
 
 // ----- Constants -----
 const SALT_ROUNDS = 10;               // bcrypt work factor — higher = slower but safer
@@ -54,6 +68,7 @@ app.post("/register", async (req, res) => {
 
   // Store only the hash — the plaintext password is never saved
   users.push({ name, password: hashedPassword });
+  saveUsers(); // Persist to disk so users survive server restarts
 
   res.status(201).json({ message: `משתמש ${name} נרשם בהצלחה` });
 });

@@ -42,10 +42,15 @@ export default function DashboardPage() {
   const [days, setDays]               = useState(2);
 
   // ---- Result state ----
-  const [waypoints, setWaypoints] = useState<Waypoint[]>([]);
-  const [weather, setWeather]     = useState<WeatherDay[]>([]);
-  const [imageUrl, setImageUrl]   = useState("");
-  const [llmSource, setLlmSource] = useState("");
+  // searchedX values are snapshots frozen at submit time, so typing a new
+  // destination doesn't change the displayed title/badge while results are shown.
+  const [waypoints, setWaypoints]               = useState<Waypoint[]>([]);
+  const [weather, setWeather]                   = useState<WeatherDay[]>([]);
+  const [imageUrl, setImageUrl]                 = useState("");
+  const [llmSource, setLlmSource]               = useState("");
+  const [searchedDestination, setSearchedDestination] = useState("");
+  const [searchedTripType, setSearchedTripType]       = useState<"Trek" | "Bicycle">("Trek");
+  const [searchedDays, setSearchedDays]               = useState(2);
 
   // ---- UI / loading state ----
   const [loading, setLoading]   = useState(false);
@@ -72,6 +77,9 @@ export default function DashboardPage() {
     setWeather([]);
     setImageUrl("");
     setSaved(false);
+    setSearchedDestination(destination);
+    setSearchedTripType(tripType);
+    setSearchedDays(days);
 
     const body = JSON.stringify({ destination, tripType, days });
     const headers = { "Content-Type": "application/json" };
@@ -211,18 +219,18 @@ export default function DashboardPage() {
             <div className="rounded-xl overflow-hidden shadow-lg relative">
               <img
                 src={imageUrl}
-                alt={destination}
+                alt={searchedDestination}
                 className="w-full h-56 object-cover"
                 onError={(e) => {
                   // Image failed to load — swap to picsum fallback
-                  const seed = destination.toLowerCase().replace(/\s+/g, "-");
+                  const seed = searchedDestination.toLowerCase().replace(/\s+/g, "-");
                   (e.target as HTMLImageElement).src = `https://picsum.photos/seed/${seed}/800/400`;
                 }}
               />
               <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 to-transparent p-4">
-                <h2 className="text-white text-xl font-bold">{destination}</h2>
+                <h2 className="text-white text-xl font-bold">{searchedDestination}</h2>
                 <p className="text-white/80 text-sm">
-                  {tripType === "Trek" ? "טרק" : "אופניים"} · {days} {days === 1 ? "יום" : "ימים"}
+                  {searchedTripType === "Trek" ? "טרק" : "אופניים"} · {searchedDays} {searchedDays === 1 ? "יום" : "ימים"}
                 </p>
               </div>
             </div>
@@ -234,10 +242,10 @@ export default function DashboardPage() {
           {weather.length > 0 && (
             <div>
               <h3 className="text-center text-gray-600 text-sm font-medium mb-2">
-                תחזית מזג אוויר (מחר עד {days} ימים)
+                תחזית מזג אוויר (מחר עד {searchedDays} ימים)
               </h3>
               <div className="grid grid-cols-3 gap-3">
-                {weather.slice(0, days).map((day, i) => (
+                {weather.slice(0, searchedDays).map((day, i) => (
                   <div key={i} className="bg-white rounded-xl shadow p-4 text-center flex flex-col gap-1">
                     <p className="text-xs text-gray-400">
                       {i === 0 ? "מחר" : `יום ${i + 1}`}
@@ -265,7 +273,7 @@ export default function DashboardPage() {
               • <Polyline>       — blue line connecting all points in order
               • <Marker>+<Popup> — pin at each waypoint showing its label
               • <FitBounds>      — auto-zooms so all markers are visible */}
-          <TripMap waypoints={waypoints} />
+          <TripMap waypoints={waypoints} tripType={searchedTripType} />
 
           {/* Numbered list of all waypoints with coordinates */}
           <ul className="bg-white rounded-xl shadow p-4 flex flex-col gap-2">
@@ -273,7 +281,7 @@ export default function DashboardPage() {
               <li key={i} className="flex items-start gap-2 text-sm">
                 <span className="bg-blue-100 text-blue-700 rounded-full px-2 py-0.5 font-bold shrink-0">{i + 1}</span>
                 <span className="text-gray-800 text-right flex-1">{wp.label}</span>
-                <span className="text-gray-400 text-xs shrink-0">{wp.lat.toFixed(4)}, {wp.lng.toFixed(4)}</span>
+                <span className="text-gray-400 text-xs shrink-0">{wp.lat?.toFixed(4) ?? "?"}, {wp.lng?.toFixed(4) ?? "?"}</span>
               </li>
             ))}
           </ul>

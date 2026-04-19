@@ -29,10 +29,39 @@ export default function RegisterPage() {
     });
 
     const data = await res.json();
-    setMessage(data.message || data.error); // Show success or error to the user
 
-    // If registration succeeded, navigate to login after a short delay
-    if (res.ok) setTimeout(() => router.push("/login"), 1000);
+    if (!res.ok) {
+      setMessage(data.error || "Registration failed");
+      return;
+    }
+
+    // Registration succeeded — automatically log in with the same credentials.
+    // Small delay: saving users.json may trigger nodemon to restart the auth
+    // server, so we wait briefly for it to come back up before calling /login.
+    setMessage("נרשמת בהצלחה! מתחבר...");
+
+    try {
+      await new Promise((r) => setTimeout(r, 500));
+
+      const loginRes = await fetch("http://localhost:5001/login", {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify({ name, password }),
+      });
+
+      const loginData = await loginRes.json();
+
+      if (loginRes.ok) {
+        document.cookie = `token=${loginData.token}; path=/; max-age=3600`;
+        router.push("/dashboard");
+      } else {
+        setMessage(loginData.error || "Login failed after registration");
+      }
+    } catch {
+      // Auth server may still be restarting — fall back to manual login
+      setMessage("נרשמת בהצלחה! עובר לדף כניסה...");
+      setTimeout(() => router.push("/login"), 1000);
+    }
   }
 
   return (

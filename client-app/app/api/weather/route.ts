@@ -46,18 +46,38 @@ export async function POST(req: NextRequest) {
 
   try {
     // --- Step 1: Geocoding — convert the city name to coordinates ---
-    // Open-Meteo provides a free geocoding API separate from the weather API.
-    // count=1 returns only the best match; language=en keeps place names consistent.
+    // Try Open-Meteo first, fall back to Nominatim if it can't find the place
+    // (Open-Meteo struggles with Hebrew names and less common cities).
+    let latitude: number;
+    let longitude: number;
+
     const geoRes  = await fetch(
       `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(destination)}&count=1&language=en`
     );
     const geoData = await geoRes.json();
 
-    if (!geoData.results?.length) {
-      return NextResponse.json({ error: "יעד לא נמצא" }, { status: 404 });
-    }
+    if (geoData.results?.length) {
+      latitude  = geoData.results[0].latitude;
+      longitude = geoData.results[0].longitude;
+    } else {
+      // Fallback: try Nominatim (handles Hebrew and obscure place names better)
+      const nomRes = await fetch(
+        `https://nominatim.openstreetmap.org/search?${new URLSearchParams({
+          q: destination,
+          format: "json",
+          limit: "1",
+        })}`,
+        { headers: { "User-Agent": "AfekaTravel2026/1.0" } }
+      );
+      const nomData = await nomRes.json();
 
-    const { latitude, longitude } = geoData.results[0];
+      if (!nomData.length) {
+        return NextResponse.json({ error: "יעד לא נמצא" }, { status: 404 });
+      }
+
+      latitude  = parseFloat(nomData[0].lat);
+      longitude = parseFloat(nomData[0].lon);
+    }
 
     // --- Step 2: Forecast — fetch 4 days of daily data ---
     // We request 4 days (forecast_days=4) so we can skip index 0 (today)
@@ -83,7 +103,21 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ forecast });
   } catch (err) {
-    console.error("Weather API error:", err);
-    return NextResponse.json({ error: "שגיאה בטעינת מזג אוויר" }, { status: 500 });
+    console.error("Weather API error, returning mock forecast:", err);
+
+    // Mock 3-day forecast so the UI always has something to display
+    const today = new Date();
+    const forecast = [1, 2, 3].map((offset) => {
+      const d = new Date(today);
+      d.setDate(d.getDate() + offset);
+      return {
+        date:        d.toISOString().split("T")[0],
+        maxTemp:     25 + Math.floor(Math.random() * 8),
+        minTemp:     14 + Math.floor(Math.random() * 6),
+        description: "מעונן חלקית ⛅ (נתון משוער)",
+      };
+    });
+
+    return NextResponse.json({ forecast, source: "mock" });
   }
 }

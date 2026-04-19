@@ -5,7 +5,7 @@
 // Must be imported with dynamic({ ssr: false }) from any page that uses it,
 // because Leaflet references browser-only globals on import.
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   MapContainer,
   TileLayer,
@@ -53,16 +53,59 @@ function FitBounds({ points }: { points: Waypoint[] }) {
   return null; // Renders nothing — only has a side effect on the map
 }
 
-// ===== Main Component =====
-export default function TripMap({ waypoints }: { waypoints: Waypoint[] }) {
-  // --- How Leaflet draws the route from coordinates ---
-  // 1. Strip each Waypoint down to a [lat, lng] tuple — the format Leaflet expects.
-  // 2. Pass the array to <Polyline positions={...} />.
-  //    Leaflet connects the points IN ORDER with straight line segments on the map.
-  //    The LLM is instructed to return points that follow real roads/trails,
-  //    so the line visually tracks the actual path even though it is not GPS-routed.
-  const positions: [number, number][] = waypoints.map((p) => [p.lat, p.lng]);
+// --- Fetch actual road geometry from OSRM and render it ---
+// OSRM (Open Source Routing Machine) returns the real driving route between
+// waypoints as a GeoJSON LineString. We fetch it once when waypoints change
+// and fall back to straight lines if the request fails.
+function RoutedPolyline({ waypoints, tripType }: { waypoints: Waypoint[]; tripType: string }) {
+  const [routePositions, setRoutePositions] = useState<[number, number][] | null>(null);
 
+  useEffect(() => {
+    if (waypoints.length < 2) return;
+
+    // OSRM profiles: "foot" for walking/trekking (includes sidewalks, paths, trails),
+    // "driving" for bicycle trips (follows roads suitable for cycling)
+    const profile = tripType === "Trek" ? "foot" : "driving";
+
+    // Build OSRM coordinate string: "lng,lat;lng,lat;..."
+    const coords = waypoints.map((p) => `${p.lng},${p.lat}`).join(";");
+    const url = `https://router.project-osrm.org/route/v1/${profile}/${coords}?overview=full&geometries=geojson`;
+
+    let cancelled = false;
+
+    fetch(url)
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data.code === "Ok" && data.routes?.[0]?.geometry?.coordinates) {
+          // GeoJSON coordinates are [lng, lat] — Leaflet needs [lat, lng]
+          const coords: [number, number][] = data.routes[0].geometry.coordinates.map(
+            (c: [number, number]) => [c[1], c[0]]
+          );
+          setRoutePositions(coords);
+        }
+      })
+      .catch(() => {
+        // Silently fall back to straight lines
+      });
+
+    return () => { cancelled = true; };
+  }, [waypoints, tripType]);
+
+  // Straight-line fallback positions
+  const straightPositions: [number, number][] = waypoints.map((p) => [p.lat, p.lng]);
+
+  return (
+    <Polyline
+      positions={routePositions ?? straightPositions}
+      color="blue"
+      weight={4}
+    />
+  );
+}
+
+// ===== Main Component =====
+export default function TripMap({ waypoints, tripType = "Trek" }: { waypoints: Waypoint[]; tripType?: string }) {
   // Default center (Israel) — immediately overridden by FitBounds
   const defaultCenter: [number, number] = [31.5, 34.8];
 
@@ -78,9 +121,9 @@ export default function TripMap({ waypoints }: { waypoints: Waypoint[] }) {
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
 
-        {/* The route line — connects all waypoints in order with a blue polyline */}
-        {positions.length > 1 && (
-          <Polyline positions={positions} color="blue" weight={4} />
+        {/* The route line — fetches actual road geometry from OSRM, falls back to straight lines */}
+        {waypoints.length > 1 && (
+          <RoutedPolyline waypoints={waypoints} tripType={tripType} />
         )}
 
         {/* One marker per waypoint; clicking it shows the place label in a popup */}

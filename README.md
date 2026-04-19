@@ -2,19 +2,17 @@
 
 A minimal full-stack web application for AI-powered trip planning, built as a course project at Afeka College of Engineering.
 
-**Students:** Eden & [Your Name]
-
 ---
 
 ## What the App Does
 
-1. **Register / Login** — creates an account and receives a JWT token.
+1. **Register / Login** — create an account and receive a JWT token stored in a browser cookie. After registration you are logged in automatically and redirected to the dashboard.
 2. **Plan a Trip** — choose a destination, trip type (Trek or Bicycle), and duration. Google Gemini generates a realistic route as GPS coordinates.
-3. **View on Map** — the route is drawn on an interactive Leaflet map (OpenStreetMap).
-4. **Weather Forecast** — a live 3-day forecast for the destination (Open-Meteo, free).
-5. **Destination Image** — a representative photo fetched from Wikipedia.
-6. **Save Trip** — approve the generated trip and save it to a local JSON file.
-7. **History** — browse all saved trips; click any to re-view the map and a fresh weather forecast.
+3. **View on Map** — the route is drawn on an interactive Leaflet map (OpenStreetMap tiles).
+4. **Weather Forecast** — a live 3-day forecast for the destination (Open-Meteo, free, no API key).
+5. **Destination Image** — a representative photo fetched from the Wikipedia Summary API with a `picsum.photos` fallback.
+6. **Save Trip** — approve the generated trip and save it to a local JSON file, tagged with the current user.
+7. **History (per user)** — each logged-in user sees **only their own saved trips**. Click any trip to re-view the map and a fresh weather forecast.
 
 ---
 
@@ -24,83 +22,77 @@ The project runs as **two completely separate servers**:
 
 ```
 ┌─────────────────────────────┐      ┌──────────────────────────────────┐
-│   auth-server (Express)     │      │   client-app (Next.js)           │
+│   auth-server (Express)     │      │   client-app (Next.js 15)        │
 │   Port: 5001                │      │   Port: 3000                     │
 │                             │      │                                  │
 │  POST /register             │      │  Pages: /, /login, /register,    │
 │    - bcrypt.hash(password)  │◄─────│          /dashboard, /history    │
-│    - store in memory        │      │                                  │
-│                             │      │  middleware.ts: checks JWT cookie │
-│  POST /login                │      │  before every protected route    │
-│    - bcrypt.compare()       │─────►│                                  │
-│    - jwt.sign({ name })     │      │  API Routes (server-side):       │
-│                             │      │   /api/generate-trip → Gemini    │
-│  GET /verify                │      │   /api/weather → Open-Meteo      │
-│    - jwt.verify(token)      │      │   /api/destination-image → Wiki  │
+│    - persist users.json     │      │                                  │
+│                             │      │  middleware.ts: verifies JWT     │
+│  POST /login                │      │  cookie before every protected   │
+│    - bcrypt.compare()       │─────►│  route (Edge runtime, `jose`)    │
+│    - jwt.sign({ name })     │      │                                  │
+│                             │      │  API Routes (server-side):       │
+│  GET /verify                │      │   /api/generate-trip → Gemini    │
+│    - jwt.verify(token)      │      │   /api/weather → Open-Meteo      │
 │                             │      │   /api/save-trip → trips.json    │
 └─────────────────────────────┘      │   /api/history → trips.json     │
                                      └──────────────────────────────────┘
 ```
 
 **Why two servers?**
-- The auth server handles only authentication. It runs on a separate port to clearly separate concerns (authentication vs. application logic).
-- The Next.js app handles all UI and business logic. Its API Routes call external services (Gemini, Open-Meteo) server-side so API keys are never exposed to the browser.
+- The auth server handles only authentication — clear separation of concerns.
+- The Next.js app owns all UI and business logic. External API calls (Gemini, Open-Meteo, Wikipedia) happen server-side so API keys are never exposed to the browser.
 
 ---
 
 ## Installation & Running
 
 ### Prerequisites
-- Node.js v18+
+- Node.js v18 or higher
 - npm
 
-### 1. Clone / open the project
+### 1. Install dependencies (all packages)
+From the repository root:
 ```bash
-cd WebCourseProject
+npm run install:all
 ```
+This installs dependencies for both `auth-server/` and `client-app/`.
 
-### 2. Install dependencies
-```bash
-# Auth server
-cd auth-server
-npm install
+### 2. Configure environment variables
 
-# Next.js app
-cd ../client-app
-npm install
-```
-
-### 3. Configure environment variables
-
-**`auth-server/.env`** (already included):
+**`auth-server/.env`**
 ```
 JWT_SECRET=afeka_travel_secret_2026
 PORT=5001
 ```
 
-**`client-app/.env.local`** — create this file:
+**`client-app/.env.local`**
 ```
-AUTH_SERVER_URL=http://localhost:5001
 JWT_SECRET=afeka_travel_secret_2026
 GEMINI_API_KEY=your_gemini_key_here
 ```
-Get a free Gemini key at: https://aistudio.google.com/app/apikey
+`JWT_SECRET` must be **identical** in both files — the auth server signs tokens with it and the Next.js Edge middleware verifies them with it.
 
-### 4. Run both servers
+Get a free Gemini API key at https://aistudio.google.com/app/apikey
 
-Open **two terminal windows**:
-
+### 3. Start both servers together
+From the repository root:
 ```bash
-# Terminal 1 — Auth server (port 5001)
-cd auth-server
-npm run dev
-
-# Terminal 2 — Next.js app (port 3000)
-cd client-app
 npm run dev
 ```
+This uses `concurrently` to run `auth-server` (port 5001) and `client-app` (port 3000) in parallel with colored prefixes.
 
-Open your browser at: **http://localhost:3000**
+Or run them in two separate terminals:
+```bash
+# Terminal 1 — Auth server
+cd auth-server && npm run dev
+
+# Terminal 2 — Next.js app
+cd client-app && npm run dev
+```
+
+Open the app at **http://localhost:3000**
 
 ---
 
@@ -108,31 +100,32 @@ Open your browser at: **http://localhost:3000**
 
 ```
 WebCourseProject/
+├── package.json               # Root workspace: `dev`, `install:all` scripts
 ├── auth-server/
-│   ├── server.js          # Express app: /register, /login, /verify
-│   ├── .env               # JWT_SECRET, PORT
+│   ├── server.js              # Express app: /register, /login, /verify
+│   ├── data/users.json        # Persisted user store (bcrypt hashes)
+│   ├── .env                   # JWT_SECRET, PORT
 │   └── package.json
 │
 └── client-app/
-    ├── middleware.ts       # JWT guard — runs on Edge before protected pages
-    ├── .env.local          # API keys (not committed to git)
+    ├── middleware.ts          # JWT guard — Edge runtime, runs before protected pages
+    ├── .env.local             # JWT_SECRET, GEMINI_API_KEY (not committed)
     ├── data/
-    │   └── trips.json      # Saved trips "database"
+    │   └── trips.json         # Saved trips "database" (tagged per user)
     ├── components/
-    │   ├── Navbar.tsx      # Shared navigation bar
-    │   └── TripMap.tsx     # Leaflet map with polyline
+    │   ├── Navbar.tsx         # Shared navigation bar
+    │   └── TripMap.tsx        # Leaflet map with polyline (loaded with ssr:false)
     └── app/
-        ├── page.tsx                    # Home / landing
+        ├── page.tsx                    # Landing
         ├── login/page.tsx              # Login form
-        ├── register/page.tsx           # Registration form
+        ├── register/page.tsx           # Register → auto-login → /dashboard
         ├── dashboard/page.tsx          # Trip planner (protected)
-        ├── history/page.tsx            # Saved trips (protected)
+        ├── history/page.tsx            # Saved trips for the logged-in user (protected)
         └── api/
             ├── generate-trip/route.ts  # Gemini LLM → coordinates
             ├── weather/route.ts        # Open-Meteo → 3-day forecast
-            ├── destination-image/      # Wikipedia → image URL
-            ├── save-trip/route.ts      # Write to trips.json
-            └── history/route.ts        # Read from trips.json
+            ├── save-trip/route.ts      # Auth check → append to trips.json
+            └── history/route.ts        # Auth check → filter trips by userName
 ```
 
 ---
@@ -141,30 +134,40 @@ WebCourseProject/
 
 | Layer | Technology |
 |---|---|
-| Auth Server | Express 4, bcrypt, jsonwebtoken |
-| Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS |
-| JWT Guard | jose (Edge-compatible) in middleware.ts |
-| Map | react-leaflet + leaflet (OpenStreetMap) |
-| LLM | Google Gemini (gemini-1.5-flash) |
-| Weather | Open-Meteo API (free, no key needed) |
+| Auth Server | Express 4, bcrypt, jsonwebtoken, dotenv, cors |
+| Frontend | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4 |
+| JWT Guard | `jose` (Edge-runtime compatible) in `middleware.ts` |
+| Map | react-leaflet 5 + Leaflet (OpenStreetMap tiles) |
+| LLM | Google Gemini 1.5 Flash (`@google/generative-ai`) |
+| Weather | Open-Meteo API (free, no key) |
 | Images | Wikipedia Summary API + picsum.photos fallback |
-| Storage | JSON file (data/trips.json) via Node.js `fs` |
+| Storage | Flat JSON files (`data/users.json`, `data/trips.json`) via Node `fs` |
 
 ---
 
-## Known Bugs
+## Security Notes
 
-> This section was requested by Micha for the oral exam.
+- Passwords are never stored in plaintext — only bcrypt hashes (salt rounds = 10).
+- JWTs are signed with HS256 using `JWT_SECRET` and expire after **1 hour**.
+- The token is stored in a cookie and re-verified on every protected request by Edge middleware before any page or API route runs.
+- All external API calls (Gemini, Open-Meteo, Wikipedia) are made from Next.js server routes — API keys stay on the server.
+- `save-trip` and `history` API routes verify the JWT and tag / filter by `userName`, so users cannot see or overwrite each other's trips.
 
-1. **In-memory user store** — the auth server stores users in a plain JavaScript array. Restarting the server wipes all registered users. Fix: persist users to a database (MongoDB, SQLite).
+---
 
-2. **No token refresh** — JWT tokens expire after 1 hour. The user is silently redirected to `/login` with no message explaining why. Fix: add a refresh-token mechanism or show an expiry warning.
+## Graceful Degradation
 
-3. **Race condition on save** — if two users click "Save" at the exact same millisecond, both API calls read the same `trips.json` before either writes, causing one save to overwrite the other. Fix: use a proper database with atomic writes.
+- **Gemini fails** → mock routes (Jerusalem Trek or Tel Aviv Bicycle) are returned so the UI always works.
+- **Wikipedia image fails** → a deterministic picsum.photos image is used as fallback.
+- **Open-Meteo fails** → the trip still displays, just without the weather section.
 
-4. **Gemini hallucinations** — the LLM occasionally returns coordinates that are in the ocean or in the wrong country. Fix: add coordinate validation (check that points are within a bounding box for the destination region).
+---
 
-5. **No delete / edit** — once a trip is saved it cannot be removed from the history. Fix: add a DELETE route and a trash-icon button on each history card.
+## Known Limitations
 
-6. **CORS in production** — the `cors()` middleware on the auth server currently accepts all origins. In production this should be locked to the specific Next.js domain.
-# WebCourseProject
+1. **Flat-file storage** — users and trips live in JSON files. Fine for a course project; a real database (SQLite / Mongo / Postgres) would handle concurrent writes and queries better.
+2. **No token refresh** — after 1 hour the user is silently redirected to `/login`. A refresh-token flow or an expiry warning would be friendlier.
+3. **Race condition on save** — two simultaneous saves may both read `trips.json` before either writes, causing one to be overwritten. A proper database would prevent this.
+4. **Gemini hallucinations** — the LLM occasionally returns coordinates outside the requested region. A bounding-box validator would help.
+5. **No delete / edit** — saved trips cannot yet be removed or modified from the UI.
+6. **Open CORS on the auth server** — `cors()` currently accepts all origins. In production it should be locked to the Next.js origin.

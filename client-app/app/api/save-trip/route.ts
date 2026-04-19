@@ -16,8 +16,13 @@
 //   The history page re-fetches weather live whenever a saved trip is viewed.
 
 import { NextRequest, NextResponse } from "next/server";
+import { jwtVerify } from "jose";
 import fs   from "fs";
 import path from "path";
+
+const JWT_SECRET = new TextEncoder().encode(
+  process.env.JWT_SECRET || "afeka_travel_secret_2026"
+);
 
 // Absolute path to the JSON database file.
 // process.cwd() resolves to the project root (client-app/) at runtime.
@@ -28,6 +33,20 @@ const DB_PATH = path.join(process.cwd(), "data", "trips.json");
 // body: { destination, tripType, days, waypoints, imageUrl }
 // ======================================================
 export async function POST(req: NextRequest) {
+  // Extract the logged-in user's name from the JWT cookie
+  const token = req.cookies.get("token")?.value;
+  if (!token) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  let userName = "unknown";
+  try {
+    const { payload } = await jwtVerify(token, JWT_SECRET);
+    userName = (payload.name as string) || "unknown";
+  } catch {
+    return NextResponse.json({ error: "Invalid token" }, { status: 401 });
+  }
+
   const trip = await req.json();
 
   // Read existing trips from disk, or start with an empty array if the file
@@ -39,11 +58,12 @@ export async function POST(req: NextRequest) {
   }
 
   // Build the new trip record.
-  // Fields saved:  destination, type, days, GPS waypoints, image URL.
+  // Fields saved:  destination, type, days, GPS waypoints, image URL, user.
   // Fields omitted: weather (fetched live on demand — see history page).
   const newTrip = {
     id:          Date.now(),               // Millisecond timestamp as a unique ID
     savedAt:     new Date().toISOString(), // ISO date string for display
+    userName,                              // Owner of this trip
     destination: trip.destination,
     tripType:    trip.tripType,
     days:        trip.days,

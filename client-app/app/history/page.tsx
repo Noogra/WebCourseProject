@@ -247,7 +247,7 @@ export default function HistoryPage() {
                     {/* Leaflet map with the saved coordinates
                         The waypoints were stored in trips.json at save time.
                         We pass them directly to TripMap which draws the polyline. */}
-                    <TripMap waypoints={trip.waypoints} />
+                    <TripMap waypoints={trip.waypoints} tripType={trip.tripType} />
 
                     {/* Waypoint list */}
                     <ul className="flex flex-col gap-1">
